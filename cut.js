@@ -12,8 +12,9 @@ export const TIMES = [
   { name: "year", ms: 1000 * 60 * 60 * 24 * 365, token: "Y", getter: "FullYear", pad: 4, aliases: ["y", "yr", "yrs"] },
   { name: "timezone", token: "Z", getter: "Timezone" },
 ]
-TIMES.forEach((t, i) => {
+TIMES.forEach((t) => {
   TIMES[t.name.toUpperCase()] = t.ms
+  t.regex = RegExp(`${t.token}+`, "g")
   if (!t.ms) return
   if (t.name === "week") {
     t["+"] = (d, n) => d.setDate(d.getDate() + n * 7)
@@ -29,12 +30,10 @@ TIMES.forEach((t, i) => {
     t[">"] = (d) => (d.setMonth(Math.ceil((d.getMonth() + 1) / 3) * 3, 0), d.setHours(23, 59, 59, 999))
     return
   }
-  const below = TIMES.slice(0, i).filter((t) => !["week", "quarter"].includes(t.name))
-  const belowReversed = [...below].reverse()
   t["+"] = (d, n) => d[`set${t.getter}`](d[`get${t.getter}`]() + n)
   t["-"] = (d, n) => d[`set${t.getter}`](d[`get${t.getter}`]() - n)
-  t["<"] = (d) => below.map((t) => d[`set${t.getter}`](t.getter === "Date" ? 1 : 0))
-  t[">"] = (d) => belowReversed.map((t) => d[`set${t.getter}`]({ Month: 11, Date: Date_getLastDate(d), Hours: 23, Minutes: 59, Seconds: 59, Milliseconds: 999 }[t.getter]))
+  t["<"] = { year: (d) => (d.setMonth(0, 1), d.setHours(0, 0, 0, 0)), month: (d) => (d.setDate(1), d.setHours(0, 0, 0, 0)), day: (d) => d.setHours(0, 0, 0, 0), hour: (d) => d.setMinutes(0, 0, 0), minute: (d) => d.setSeconds(0, 0), second: (d) => d.setMilliseconds(0) }[t.name]
+  t[">"] = { year: (d) => (d.setMonth(12, 0), d.setHours(23, 59, 59, 999)), month: (d) => (d.setMonth(d.getMonth() + 1, 0), d.setHours(23, 59, 59, 999)), day: (d) => d.setHours(23, 59, 59, 999), hour: (d) => d.setMinutes(59, 59, 999), minute: (d) => d.setSeconds(59, 999), second: (d) => d.setMilliseconds(999) }[t.name]
 })
 export const DURATION_MAP = TIMES.reduce((acc, t) => (t.ms && [t.name, t.name + "s", ...t.aliases].forEach((k) => (acc[k] = t)), acc), {})
 export const DURATION_KEYS = Object.keys(DURATION_MAP).sort((a, b) => b.length - a.length)
@@ -58,6 +57,7 @@ export function access(obj, path) {
   if (path instanceof Array) return path.reduce((a, p) => (a && typeof p !== "object" && a[p] != null ? a[p] : undefined), obj)
   if (path instanceof Object) return Object.entries(path).reduce((a, [k, v]) => ((a[k] = access(obj, v)), a), {})
 }
+access.dotpath = Function_memoize((str) => str.split(/(?:\.|\[["']?([^\]"']*)["']?\])/).filter((x) => x))
 export function equal(a, b) {
   if (a === b) return true
   if (a == null || b == null) return false
@@ -97,7 +97,6 @@ export function is(a, b) {
   }
   return is(a) === is(b)
 }
-access.dotpath = Function_memoize((str) => str.split(/(?:\.|\[["']?([^\]"']*)["']?\])/).filter((x) => x))
 export function Function_decorate(fn, wrapper) {
   if (!wrapper || fn.wrapper === wrapper) return fn
   function decorated(...args) {
@@ -107,10 +106,13 @@ export function Function_decorate(fn, wrapper) {
   decorated.wrapper = wrapper
   return decorated
 }
-export function Function_memoize(fn, hash = JSON.stringify) {
+export function Function_memoize(fn, hash = JSON.stringify, max = Infinity) {
   function memoized(...args) {
     const key = hash(args)
-    if (!Object.hasOwn(memoized.cache, key)) memoized.cache[key] = fn(...args)
+    if (!Object.hasOwn(memoized.cache, key)) {
+      if (isFinite(max) && Object.keys(memoized.cache).length >= max) memoized.cache = {}
+      memoized.cache[key] = fn(...args)
+    }
     return memoized.cache[key]
   }
   memoized.cache = {}
@@ -155,8 +157,8 @@ export function String_format(str, ...args) {
   if (["-", "dash"].includes(args[0])) args[0] = "kebab"
   if (["_", "underscore"].includes(args[0])) args[0] = "snake"
   if (["title", "pascal", "camel", "kebab", "snake"].includes(args[0])) {
-    let words = String_words(str).map((v) => v.toLowerCase())
     if (args[0] === "camel") return String_format(str, "pascal").replace(/./, (c) => c.toLowerCase())
+    let words = String_words(str).map((v) => v.toLowerCase())
     if (["title", "pascal"].includes(args[0])) words = words.map((v) => v.replace(/./, (c) => c.toUpperCase()))
     const sep = { kebab: "-", snake: "_", pascal: "" }[args[0]] ?? " "
     return words.join(sep)
@@ -171,8 +173,14 @@ export function Number_format(num, str = "", options = { locale: "en" }) {
   if (typeof num === "bigint") num = Number(num)
   if (isNaN(num)) return "-"
   if (typeof str === "number") return num.toExponential(str === 0 ? 0 : str - 1).replace(/([+-\d.]+)e([+-\d]+)/, (m, n, e) => +`${n}e${e - Math.floor(e / 3) * 3}` + (["mµnpfazyrq", "kMGTPEZYRQ"][+(e > 0)].split("")[Math.abs(Math.floor(e / 3)) - 1] || ""))
-  str = str.replace(/[e](\+?)(0*)$/gi, (m, p, z) => (((options.notation = "scientific"), (options.notationPlus = p), (options.notationZero = z?.length ?? 0)), ""))
-  str = str.replace(/[+]/g, () => ((options.signDisplay = "always"), "")) // exceptZero
+  options = Number_format.options(str, options)
+  return options.format.format(num).replace(/E(-?)(\d)$/i, (m, s, n) => `E${s || options.notationPlus}${`0`.repeat(Math.max(0, options.notationZero - n.length))}${n}`)
+}
+// prettier-ignore
+Number_format.options = Function_memoize((str, options) => {
+  options = { ...options }
+  str = str.replace(/(?<![a-z])e(\+?)(0*)$/gi, (m, p, z) => (((options.notation = "scientific"), (options.notationPlus = p), (options.notationZero = z?.length ?? 0)), ""))
+  str = str.replace(/[+]/g, () => ((options.signDisplay = "always"), ""))
   str = str.replace(/[%]/g, () => ((options.style = "percent"), ""))
   str = str.replace(RegExp(`(${Object.keys(CURRENCIES).join("|").replace(/\$/g, "\\$")})`), (m) => ((options.style = "currency"), (options.currency = CURRENCIES[m]), ""))
   str = str.replace(/[a-z]{2,3}(-[a-z]{2,4})?(-[a-z0-9]{2,3})?/i, (m) => (Intl.NumberFormat.supportedLocalesOf(m).length ? ((options.locale = m), "") : m))
@@ -182,14 +190,14 @@ export function Number_format(num, str = "", options = { locale: "en" }) {
   options.minimumIntegerDigits = thousandPart.match(/0/g)?.length
   options.minimumFractionDigits = str.endsWith(".") ? 0 : decimalPart.match(/0/g)?.length
   options.maximumFractionDigits = str.endsWith(".") ? 0 : decimalPart.match(/[0#]/g)?.length
-  return new Intl.NumberFormat(options.locale, options).format(num).replace(/E(-?)(\d)$/i, (m, s, n) => `E${s || options.notationPlus}${`0`.repeat(Math.max(0, options.notationZero - n.length))}${n}`)
-  // .replace(/[,.]/g, (m) => (m === "," ? separators[0] : separators.at(-1)))
-}
+  options.format = new Intl.NumberFormat(options.locale, options)
+  return options
+}, JSON.stringify, 1000)
 export function Date_format(date, format, locale = "en") {
   if (!format) format = "YYYY-MM-DDThh:mm:ssZ"
   if (isNaN(date.getTime())) return "-"
   const parts = format.split(",").map((v) => v.trim())
-  if (parts.some((v) => ["full", "long", "medium", "short"].includes(v))) return date.toLocaleString(locale, { dateStyle: parts[0] || undefined, timeStyle: parts[1] })
+  if (parts.some((v) => ["full", "long", "medium", "short"].includes(v))) return Date_format.intl(locale, { dateStyle: parts[0] || undefined, timeStyle: parts[1] }).format(date)
   if (parts.some((v) => ["year", "month", "weekday", "day", "hour", "minute", "second"].includes(v))) {
     const options = {}
     if (parts.includes("year")) options.year = "numeric"
@@ -199,26 +207,27 @@ export function Date_format(date, format, locale = "en") {
     if (parts.includes("hour")) options.hour = "2-digit"
     if (parts.includes("minute")) options.minute = "2-digit"
     if (parts.includes("second")) options.second = "2-digit"
-    return date.toLocaleString(locale, options)
+    return Date_format.intl(locale, options).format(date)
   }
-  return TIMES.reduce((str, { token, getter, pad = 2 }) => {
-    return str.replace(RegExp(`${token}+`, "g"), (m) => {
+  return TIMES.reduce((str, { token, getter, pad = 2, regex }) => {
+    return str.replace(regex, (m) => {
       if (token === "Z") return Date_getTimezone(date)
       if (token === "W") return `W${Date_getWeek(date)}`
       if (token === "Q") return `Q${Date_getQuarter(date)}`
       let int = date[`get${getter}`]()
       if (token === "M") int = int + 1
+      if (m === "YY") return `${int}`.slice(-2)
       if (m.length > pad) return ("0".repeat(pad) + int).slice(-pad) + token
       if (m.length < `${int}`.length) return int
       return ("0".repeat(pad) + int).slice(-m.length)
     })
   }, format)
 }
+Date_format.intl = Function_memoize((locale, options) => new Intl.DateTimeFormat(locale, options), JSON.stringify, 1000)
 // Parse & Modify Date
 export function Number_duration(num, format) {
   if (!num) return ""
-  const units = TIMES.slice().reverse()
-  const unit = units.find((t) => t.ms && t.ms <= Math.abs(num) * 1.1)
+  const unit = TIMES.findLast((t) => t.ms && t.ms <= Math.abs(num) * 1.1)
   const n = Math.round(+num / +unit.ms)
   if (format === "short") return `${n}${unit.aliases[0]}`
   return `${n} ${unit.name}${Math.abs(n) > 1 ? "s" : ""}`
@@ -229,7 +238,7 @@ export function String_duration(str) {
   return matches.reduce((total, match) => total + +match[1] * DURATION_MAP[match[2].toLowerCase()].ms, 0)
 }
 export function Date_relative(from, to = new Date()) {
-  return Number_duration(+from - +to).replace(/^-?(.+)/, (m, d) => d + (m[0] === "-" ? " ago" : " from now"))
+  return Number_duration(+from - +to).replace(/^-?(.+)/, (m, d) => (m[0] === "-" ? `${d} ago` : `in ${d}`))
 }
 export function Date_parse(from, str) {
   if (/now/i.test(str) && !/from\s+now/.test(str)) return from
@@ -245,15 +254,16 @@ export function Date_parse(from, str) {
 export function Date_modify(date, options, sign) {
   if (!options || !sign) return date
   if (typeof options === "string") {
-    options = { str: options }
-    for (const match of options.str.matchAll(TIMES_REGEX)) {
+    const str = options
+    options = {}
+    for (const match of str.matchAll(TIMES_REGEX)) {
       options[`${match[1].toLowerCase()}s`] = 1
     }
-    for (const match of options.str.matchAll(DURATION_REGEX)) {
+    for (const match of str.matchAll(DURATION_REGEX)) {
       options[`${DURATION_MAP[match[2].toLowerCase()].name}s`] = +match[1]
     }
   }
-  Object.keys(options).forEach((k) => (options[k] = Math.round(+options[k]) || options[k]))
+  options = Object.fromEntries(Object.entries(options).map(([k, v]) => [k, Math.round(v)]))
   const d = new Date(date)
   TIMES.forEach((t) => options[`${t.name}s`] && t[sign]?.(d, options[`${t.name}s`]))
   if (["-", "+"].includes(sign) && date.getDate() !== d.getDate() && ["year", "month"].some((k) => options[`${k}s`]) && !["day", "hour", "minute", "second", "millisecond"].some((k) => options[`${k}s`])) d.setDate(0)
@@ -334,7 +344,7 @@ export function Array_group(arr, keys) {
       const key = access(v, k)
       const last = i === keys.length - 1
       const hasKey = Object.hasOwn(acc, key)
-      if (last) return (acc[key] = hasKey ? acc[key].concat([v]) : [v])
+      if (last) return hasKey ? acc[key].push(v) : (acc[key] = [v])
       return (acc[key] = hasKey ? acc[key] : {})
     }, acc)
     return acc
@@ -365,7 +375,6 @@ export function shortcut_sort(fn, ...args) {
     if (fn instanceof Function) return fn
     return directedSort(fn)
   }
-  // args[0] = args[0].slice() // NOTE: change default mutating behavior
   args[1] = f(args[1])
   return fn(...args)
 }
@@ -383,10 +392,10 @@ export function Array_unique(arr) {
   return [...new Set(arr)]
 }
 export function Array_min(arr) {
-  return Math.min(...arr)
+  return arr.length ? Math.min(...arr) : undefined
 }
 export function Array_max(arr) {
-  return Math.max(...arr)
+  return arr.length ? Math.max(...arr) : undefined
 }
 export function Array_sum(arr) {
   return arr.reduce((acc, v) => acc + v, 0)
@@ -416,10 +425,10 @@ export function Function_every(fn, ms = 0, repeat = Infinity, immediate = true) 
   if (immediate) fn()
   fn.id = setInterval(() => {
     if (--repeat > +immediate) return fn()
-    fn.resolve(fn())
+    const result = fn()
     fn.stop()
+    fn.resolve?.(result)
   }, ms)
-  fn.start = Date.now()
   fn.stop = function stop() {
     clearInterval(fn.id)
     delete fn.id
@@ -466,7 +475,11 @@ export function shortcut_unique_min_max(fn, ...args) {
   if (args[1]) {
     const mapped = cut.map(...args)
     const result = fn(mapped)
-    if (result instanceof Array) return result.map((v) => args[0][mapped.indexOf(v)])
+    if (result instanceof Array) {
+      const index = new Map() // first index of each value
+      mapped.forEach((v, i) => index.has(v) || index.set(v, i))
+      return result.map((v) => args[0][index.get(v)])
+    }
     return args[0][mapped.indexOf(result)]
   }
   return fn(...args)
@@ -476,10 +489,10 @@ export function shortcut_sum_mean_median(fn, ...args) {
   return fn(...args)
 }
 // Core
-// import * as exports from "./cut.js"
 const exports = { Array_filter, Array_find, Array_findIndex, Array_fromEntries, Array_group, Array_map, Array_max, Array_mean, Array_median, Array_min, Array_reduce, Array_sort, Array_sum, Array_unique, Date_end, Date_format, Date_getLastDate, Date_getQuarter, Date_getTimezone, Date_getWeek, Date_minus, Date_modify, Date_parse, Date_plus, Date_relative, Date_setTimezone, Date_start, Function_debounce, Function_decorate, Function_every, Function_memoize, Function_partial, Function_promisify, Function_throttle, Function_wait, Number_duration, Number_format, Object_entries, Object_filter, Object_find, Object_findIndex, Object_keys, Object_map, Object_reduce, Object_values, RegExp_escape, RegExp_minus, RegExp_plus, RegExp_replace, String_duration, String_format, String_words, access, compare, equal, is, shortcut_filter_find_findIndex, shortcut_map, shortcut_sort, shortcut_sum_mean_median, shortcut_unique_min_max, transform }
 const cut = { by: { name: exports, group: {}, constructor: {} } }
-const proto = import.meta.url.includes("?proto")
+// "?proto" extends every prototype, "?proto=date,string,number" only those, "?proto=-object" all but Object; BigInt follows Number
+const proto = new URL(import.meta.url).searchParams.get("proto")?.toLowerCase().split(",")
 if (!globalThis.window) globalThis.window = globalThis
 Object.entries(cut.by.name).forEach(([k, fn]) => {
   const parts = k.split("_")
@@ -501,14 +514,12 @@ Object.entries(cut.by.group).forEach(([k, fns]) => {
   keys.forEach((k) => {
     const fn = fns[k]
     if (typeof fn !== "function") throw new Error(`Dispatch: implementation for ${k} is not a function`)
-    if (!window[k]) throw new Error(`Dispatch: constructor ${k} does not exist`)
-    // fn.toString()?.includes("[native code]")
     if (window[k].prototype[fn.name] === fn) {
       fns.native = fn
       fns[k] = fn.call.bind(fn)
     }
   })
-  if (fns.shortcut) keys.forEach((k) => (fns[k] = cut.by.name.Function_decorate(fns[k], fns.shortcut)))
+  if (fns.shortcut) keys.forEach((k) => (fns[k] = Function_decorate(fns[k], fns.shortcut)))
   if (fns.Number) keys.push("BigInt") && (fns.BigInt = fns.Number)
   const fn = function dispatch(...args) {
     const constructor = args[0]?.constructor?.name
@@ -521,6 +532,8 @@ Object.entries(cut.by.group).forEach(([k, fns]) => {
     window.cut = cut
     window[k] = fn
     for (const cname of keys) {
+      const name = cname.replace("BigInt", "Number").toLowerCase()
+      if (proto.some((v) => /^\w/.test(v)) ? !proto.includes(name) : proto.includes(`-${name}`)) continue
       const constructor = window[cname]
       const fn = fns[cname]
       const native = constructor.prototype[k]

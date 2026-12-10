@@ -359,6 +359,20 @@ test("max is in the array", () => {
   assertTrue(fc.array(fc.integer(), { minLength: 1 }), (arr) => arr.includes(cut.max(arr)))
 })
 
+// --- by key, against lodash ---
+
+test("unique, sort, group, sum, min and max by key match lodash", () => {
+  const rows = fc.array(fc.record({ a: fc.oneof(fc.integer({ min: 0, max: 5 }), fc.constant(NaN)), b: fc.integer({ min: -9, max: 9 }) }))
+  assert(rows, (arr) => {
+    expect(cut.unique(arr, "a")).toEqual(lodash.uniqBy(arr, "a"))
+    expect(cut.sort(arr.slice(), "b")).toEqual(lodash.sortBy(arr, "b"))
+    expect(cut.group(arr, "b")).toEqual(lodash.groupBy(arr, "b"))
+    expect(cut.sum(arr, "b")).toBe(lodash.sumBy(arr, "b"))
+    expect(cut.min(arr, "b")).toBe(lodash.minBy(arr, "b"))
+    expect(cut.max(arr, "b")).toBe(lodash.maxBy(arr, "b"))
+  })
+})
+
 // --- words ---
 
 test("words always returns array of strings", () => {
@@ -391,6 +405,13 @@ test("memoize caches results", () => {
     memoized(n)
     if (calls !== 1) throw new Error(`Expected 1 call, got ${calls}`)
   })
+})
+
+test("memoize starts over once max results are kept", () => {
+  let calls = 0
+  const memoized = cut.memoize((x) => (calls++, x), JSON.stringify, 2)
+  for (const x of [1, 2, 1, 3, 1]) memoized(x)
+  expect(calls).toBe(4)
 })
 
 // --- Date_start / Date_end ---
@@ -501,6 +522,25 @@ test("format always returns a string", () => {
 
 test("format of NaN is always '-'", () => {
   assertTrue(fc.constantFrom("", "0.00", "$", "%", "E"), (fmt) => cut.format(NaN, fmt) === "-")
+})
+
+const locale = fc.constantFrom("en", "fr", "de", "es", "it", "ja", "ne", "pt-BR", "de-BE", "fr-BE", "sv-SE")
+
+test("format of a Number with a locale or a currency code matches toLocaleString", () => {
+  assert(fc.float({ noNaN: true }), locale, (n, l) => expect(cut.format(n, l)).toBe(n.toLocaleString(l)))
+  for (const currency of Intl.supportedValuesOf("currency")) expect(cut.format(1234.5, currency)).toBe((1234.5).toLocaleString("en", { style: "currency", currency }))
+})
+
+test("format of a Number keeps options apart and untouched", () => {
+  const options = { style: "currency", currency: "EUR" }
+  expect(cut.format(1010, "fr", options)).toBe((1010).toLocaleString("fr", options))
+  expect(cut.format(1010, "fr")).toBe((1010).toLocaleString("fr"))
+  expect(options).toEqual({ style: "currency", currency: "EUR" })
+})
+
+test("format of a Date with a style and a locale matches toLocaleDateString", () => {
+  const style = fc.constantFrom("full", "long", "medium", "short")
+  assert(validDate, style, locale, (d, s, l) => expect(cut.format(d, s, l)).toBe(d.toLocaleDateString(l, { dateStyle: s })))
 })
 
 // --- parse ---

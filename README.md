@@ -29,7 +29,7 @@ import { map } from "cutjs"
 map({ a: 1 }, (v) => v - 1) //= {"a":0}
 
 // Prototype use
-import "cutjs?proto"
+import "cutjs?proto" // every prototype, or the safest ones "cutjs?proto=Date,String,Number", or all but some "cutjs?proto=-Object"
 ({ a: 1, b: 2 }).values().sum((v) => v - 1) //= 1
 
 // Format a Date

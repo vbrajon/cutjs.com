@@ -360,8 +360,12 @@ function batch(adapter, args, n) {
 const same = (a, b) => "value" in a && "value" in b && Bun.deepEquals(a.value, b.value) // a lib that throws agrees with nobody
 const show = (run, length = 80) => ("error" in run ? `throws ${run.error}` : Bun.inspect(run.value)).replace(/\s+/g, " ").slice(0, length)
 
-const cases = tests.filter((t) => t instanceof Array).map((t) => ({ name: t[0], args: t.slice(1, -1) }))
-cases.push({ name: "Array.sort", args: [Array.from({ length: 1e5 }, Math.random)] })
+const cases = tests.filter((t) => t instanceof Array).map((t) => ({ name: t[0], label: t[0], args: t.slice(1, -1) }))
+// The cases of cutest.js are tiny: these show how each lib behaves on 10 000 rows
+const rows = Array.from({ length: 1e4 }, (v, i) => ({ id: i, age: (i * 7919) % 90, city: ["Paris", "London", "Tokyo"][i % 3] }))
+const ages = Object.fromEntries(rows.map((v) => [v.id, v.age]))
+const scale = [["Array.sort", rows.map((v) => v.age)], ["Array.sort", rows, "age"], ["Array.sort", rows, ["city", "-age"]], ["Array.group", rows, "city"], ["Array.unique", rows, "id"], ["Array.unique", rows, "city"], ["Array.sum", rows, "age"], ["Array.mean", rows, "age"], ["Array.median", rows, "age"], ["Array.min", rows, "age"], ["Array.max", rows, "age"], ["Array.map", rows, "age"], ["Array.filter", rows, (v) => v.age > 60], ["Array.find", rows, (v) => v.id === 9999], ["Object.map", ages, (v) => v * 2], ["Object.filter", ages, (v) => v > 60]] // prettier-ignore
+for (const [name, ...args] of scale) cases.push({ name, label: `${name} 10k`, args })
 const filter = process.argv[2]
 const records = []
 for (const c of cases.filter((c) => c.name.includes(filter || ""))) {
@@ -390,11 +394,11 @@ for (const c of cases.filter((c) => c.name.includes(filter || ""))) {
   const majority = groups[0].length > 1 && groups[0].length > groups.flat().length / 2 ? groups[0] : null
   for (const lib in runs) {
     runs[lib].agree = majority ? same(runs[lib], runs[majority[0]]) : null
-    records.push({ name: c.name, lib, agree: runs[lib].agree, ratio: "ns" in runs[lib] && "ns" in runs.cut && same(runs[lib], runs.cut) ? runs[lib].ns / runs.cut.ns : null })
+    records.push({ name: c.label, lib, agree: runs[lib].agree, ratio: "ns" in runs[lib] && "ns" in runs.cut && same(runs[lib], runs.cut) ? runs[lib].ns / runs.cut.ns : null })
   }
   const disagrees = majority && !majority.includes("cut")
   if (!filter && !disagrees) continue
-  console.log(`${c.name}(${c.args.map((value) => show({ value })).join(", ")})`)
+  console.log(`${c.label}(${c.args.map((value) => show({ value })).join(", ")})`)
   if (filter) for (const lib in runs) console.log(`  ${lib.padEnd(20)} ${{ true: "✓", false: "✗", null: " " }[runs[lib].agree]} ${show(runs[lib]).padEnd(82)} ${"ns" in runs[lib] ? (runs[lib].ns / 1000).toPrecision(3) + "µs" : ""}`)
   else console.log(`  cut → ${show(runs.cut, 300)}\n  ${majority.join(", ")} → ${show(runs[majority[0]], 300)}`)
 }
@@ -410,7 +414,7 @@ for (const name of names) {
     const s = summary(records.filter((r) => r.name === name && r.lib === lib))
     return s.cases ? [`${lib} ${s.agree}/${s.majority} ${s.time}`] : []
   })
-  console.log(`${name.padEnd(18)} ${cells.join(" · ")}`)
+  console.log(`${name.padEnd(22)} ${cells.join(" · ")}`)
 }
 console.table(
   Object.fromEntries(

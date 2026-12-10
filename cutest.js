@@ -68,6 +68,11 @@ const testsSync = [
   ["Generic.equal", new Set([1, 2]), new Set([1, 2, 3]), false],
   ["Generic.equal", { a: { b: { c: 1 } } }, { a: { b: { c: 2 } } }, false],
   ["Generic.equal", [[1, [2]]], [[1, [2]]], true],
+  ["Generic.equal", NaN, NaN, true],
+  ["Generic.equal", 0, -0, true],
+  ["Generic.equal", 1, "1", false],
+  ["Generic.equal", [1], { 0: 1 }, false],
+  ["Generic.equal", /a/g, /a/i, false],
   ["Generic.access", { a: { b: [1, 2, 3] } }, ["a", "b", "length"], 3],
   ["Generic.access", { a: { b: [1, 2, 3] } }, "a.b.length", 3],
   ["Generic.access", { a: { b: [1, 2, 3] } }, ".a.b.length", 3], // != lodash
@@ -134,6 +139,8 @@ const testsSync = [
   ["Array.group", [{ a: 1 }], "a", { 1: [{ a: 1 }] }],
   ["Array.group", [{ a: 1 }], "b", { undefined: [{ a: 1 }] }],
   ["Array.group", [{ a: 1, b: 2 }, { a: 1, b: 2 }], ["a", "b"], { 1: { 2: [{ a: 1, b: 2 }, { a: 1, b: 2 }] } }], // prettier-ignore
+  ["Array.group", [1, 2, 3], (v) => (v % 2 ? "odd" : "even"), { odd: [1, 3], even: [2] }],
+  ["Array.group", [], "a", {}],
   ["Array.sort", users.map((v) => v.age), [1, 2, 0, 3].map((i) => users[i].age)],
   ["Array.sort", users.slice(), "age", [1, 2, 0, 3].map((i) => users[i])],
   ["Array.sort", users.slice(), "-age", [3, 0, 1, 2].map((i) => users[i])], //* desc string sort
@@ -156,6 +163,9 @@ const testsSync = [
   ["Array.sort", [[null, 1], [1, 2], [null, 3]], [4, 5], [[null, 1], [1, 2], [null, 3]]], // prettier-ignore
   ["Array.sort", ["10 arbres", "3 arbres", "cafetière", "Café", "café", "Adieu"], ["3 arbres", "10 arbres", "Adieu", "café", "Café", "cafetière"]],
   ["Array.sort", mixed.slice().sort(() => Math.random() - 0.5), mixed],
+  ["Array.sort", [10, 9, 1], [1, 9, 10]],
+  ["Array.sort", [{ a: 2 }, { a: 1 }, { a: 2, b: 1 }], "a", [{ a: 1 }, { a: 2 }, { a: 2, b: 1 }]],
+  ["Array.sort", [], []],
   ["Array.unique", users.map((v) => v.age), [29, 22, 71]],
   ["Array.sum", users.map((v) => v.age), 144],
   ["Array.min", users.map((v) => v.age), 22],
@@ -164,9 +174,17 @@ const testsSync = [
   ["Array.median", users.map((v) => v.age), 25.5],
   ["Array.mean", [1, 2, 9], 4],
   ["Array.median", [1, 2, 9], 2],
+  ["Array.sum", [], 0],
+  ["Array.mean", [], NaN],
+  ["Array.median", [], NaN],
+  ["Array.min", [], undefined],
+  ["Array.max", [], undefined],
   // NOTE: returning the initial object when using shortcut
   ["Array.unique", users, (v) => v.age, [users[0], users[1], users[3]]],
   ["Array.unique", users, "age", [users[0], users[1], users[3]]],
+  ["Array.unique", [1, "1", 1, NaN, NaN], [1, "1", NaN]],
+  ["Array.unique", [{ a: NaN }, { a: NaN }, { a: 1 }], "a", [{ a: NaN }, { a: 1 }]],
+  ["Array.unique", [], []],
   ["Array.sum", users, "age", 144],
   ["Array.min", users, "age", users[1]],
   ["Array.max", users, "age", users[3]],
@@ -308,6 +326,11 @@ const testsSync = [
   ["Number.format", NaN, "-"],
   ["Number.format", NaN, 2, "-"],
   ["Number.format", NaN, "$", "-"],
+  ["Number.format", 0, "0"],
+  ["Number.format", 0.5, "%", "50%"],
+  ["Number.format", -1234.567, "$", "-$1,234.57"],
+  ["Number.format", 1234.567, "de", "1.234,567"],
+  ["Number.format", 1234.567, "de-BE", "1.234,567"],
   ["Number.duration", -36666666, "-10 hours"],
   ["Number.duration", 1, "1 millisecond"],
   ["Number.duration", 2000, "2 seconds"],
@@ -330,11 +353,14 @@ const testsSync = [
   ["String.duration", "-1h", -3600000],
   ["String.duration", "1.5H", 5400000], //* case-insensitive
   ["String.duration", "in 1h 2m 3s 4ms", 3723004],
+  ["String.duration", "90 minutes", 5400000],
+  ["String.duration", "abc", NaN],
   ["Date.format", date, "2019-01-20T10:09:08" + offset(date)],
   ["Date.format", date, undefined, "2019-01-20T10:09:08" + offset(date)],
   ["Date.format", date, "", "2019-01-20T10:09:08" + offset(date)],
   ["Date.format", date, "YYYY/MM/DD hhhmmmsssSSSZ", "2019/01/20 10h09m08s000" + offset(date)],
   ["Date.format", date, "QQ WW", "Q1 W3"],
+  ["Date.format", date, "DD/MM/YY", "20/01/19"],
   // NOTE: syntax alternative could be { date: "medium", time: "medium", locale: "zh" }.
   ["Date.format", date, "full", "Sunday, January 20, 2019"],
   ["Date.format", date, "long", "zh", "2019年1月20日"],
@@ -427,7 +453,9 @@ const testsSync = [
   ["Date.plus", new Date("2020-01-01T00:00"), "1 year 1 month and 1h 2m 3s 444ms", new Date("2021-02-01T01:02:03.444")],
   ["Date.plus", new Date("2020-03-31T00:00"), { months: -1 }, new Date("2020-02-29T00:00")],
   ["Date.plus", new Date("2016-02-29T00:00"), { years: 1.2 }, new Date("2017-02-28T00:00")],
+  ["Date.plus", new Date("2016-02-29T00:00"), { years: 1.2, days: 0.4 }, new Date("2017-02-28T00:00")],
   ["Date.plus", new Date("2016-02-29T00:00"), null, new Date("2016-02-29T00:00")],
+  ["Date.plus", new Date("2020-01-31T00:00"), "1 month", new Date("2020-02-29T00:00")],
   ["Date.minus", new Date("2020-02-29T00:00"), "year", new Date("2019-02-28T00:00")],
   ["Date.minus", new Date("2020-01-01T00:00"), "1 day", new Date("2019-12-31T00:00")],
   ["Date.minus", new Date("2020-01-01T00:00"), { years: 1, months: 1 }, new Date("2018-12-01T00:00")],
@@ -445,10 +473,12 @@ const testsSync = [
   ["Date.end", new Date("2020-06-15T10:00:00"), "week", new Date("2020-06-21T23:59:59.999")], // Mon → Sun
   ["Date.end", new Date("2020-06-15T10:00:00"), "quarter", new Date("2020-06-30T23:59:59.999")], // Q2
   ["Date.end", new Date("2020-11-15T10:00:00"), "quarter", new Date("2020-12-31T23:59:59.999")], // Q4
+  ["Date.start", new Date("2020-06-15T12:30:40"), "hour", new Date("2020-06-15T12:00:00")],
+  ["Date.end", new Date("2020-06-15T12:30:40"), "minute", new Date("2020-06-15T12:30:59.999")],
   ["Date.relative", new Date(+date - 1000), date, "1 second ago"],
-  ["Date.relative", new Date(+date + 2 * 60 * 60 * 1000), date, "2 hours from now"],
+  ["Date.relative", new Date(+date + 2 * 60 * 60 * 1000), date, "in 2 hours"],
   ["Date.relative", new Date(+date - 86400000 * 3), date, "3 days ago"],
-  ["Date.relative", new Date(+date + 86400000 * 400), date, "1 year from now"],
+  ["Date.relative", new Date(+date + 86400000 * 400), date, "in 1 year"],
   ["RegExp.escape", /john@gmail.com/, /john@gmail\.com/],
   ["RegExp.escape", /a$b(c)+d?e/, /a\$b\(c\)\+d\?e/],
   ["RegExp.replace", /john@gmail.com/, "@", "|", /john|gmail.com/],
@@ -493,6 +523,15 @@ const testsAsync = [
       while (n < 3) await sleep(50) // wait until 3 calls (immediate + 2 intervals)
       loop.stop()
       if (n !== 3) throw new Error(`Function.every should have been called 3 times, n = ${n}`)
+    },
+  },
+  {
+    name: "Function.every - not awaited",
+    fn: async ({ every }) => {
+      let n = 0
+      every(() => n++, 10, 3)
+      await sleep(100)
+      if (n !== 3) throw new Error(`Function.every should stop after 3 calls without being awaited, n = ${n}`)
     },
   },
   {
