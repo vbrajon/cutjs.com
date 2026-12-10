@@ -1,5 +1,4 @@
 /*! cutjs v2026.02.08 | MIT | github.com/vbrajon/cutjs */
-export const CURRENCIES = Intl.supportedValuesOf("currency").reduce((acc, k) => ((acc[new Intl.NumberFormat("en", { style: "currency", currency: k }).format(0).split(/\s?0/)[0]] = acc[k] = k), acc), {})
 export const TIMES = [
   { name: "millisecond", ms: 1, token: "S", getter: "Milliseconds", pad: 3, aliases: ["ms", "msec", "msecs"] },
   { name: "second", ms: 1000, token: "s", getter: "Seconds", pad: 2, aliases: ["s", "sec", "secs"] },
@@ -51,9 +50,9 @@ export const TIME_REGEX = RegExp(`(\\d+):?(\\d+)?:?(\\d+)?(am|pm)?\\s*(${Object.
 export const { compare } = new Intl.Collator(undefined, { numeric: true })
 export function access(obj, path) {
   if (obj == null || path == null) return obj
+  if (path instanceof Function) return path(obj)
   if (typeof path !== "object" && Object.hasOwn(obj, path)) return obj[path]
   if (typeof path === "string") return access(obj, access.dotpath(path))
-  if (path instanceof Function) return path(obj)
   if (path instanceof Array) return path.reduce((a, p) => (a && typeof p !== "object" && a[p] != null ? a[p] : undefined), obj)
   if (path instanceof Object) return Object.entries(path).reduce((a, [k, v]) => ((a[k] = access(obj, v)), a), {})
 }
@@ -182,7 +181,8 @@ Number_format.options = Function_memoize((str, options) => {
   str = str.replace(/(?<![a-z])e(\+?)(0*)$/gi, (m, p, z) => (((options.notation = "scientific"), (options.notationPlus = p), (options.notationZero = z?.length ?? 0)), ""))
   str = str.replace(/[+]/g, () => ((options.signDisplay = "always"), ""))
   str = str.replace(/[%]/g, () => ((options.style = "percent"), ""))
-  str = str.replace(RegExp(`(${Object.keys(CURRENCIES).join("|").replace(/\$/g, "\\$")})`), (m) => ((options.style = "currency"), (options.currency = CURRENCIES[m]), ""))
+  const currencies = Number_format.currencies()
+  str = str.replace(RegExp(`(${Object.keys(currencies).join("|").replace(/\$/g, "\\$")})`), (m) => ((options.style = "currency"), (options.currency = currencies[m]), ""))
   str = str.replace(/[a-z]{2,3}(-[a-z]{2,4})?(-[a-z0-9]{2,3})?/i, (m) => (Intl.NumberFormat.supportedLocalesOf(m).length ? ((options.locale = m), "") : m))
   str = str.replace(/\s/g, "")
   const separators = str.match(/[^0#]/g)
@@ -193,6 +193,7 @@ Number_format.options = Function_memoize((str, options) => {
   options.format = new Intl.NumberFormat(options.locale, options)
   return options
 }, JSON.stringify, 1000)
+Number_format.currencies = Function_memoize(() => Intl.supportedValuesOf("currency").reduce((acc, k) => ((acc[new Intl.NumberFormat("en", { style: "currency", currency: k }).format(0).split(/\s?0/)[0]] = acc[k] = k), acc), {}))
 export function Date_format(date, format, locale = "en") {
   if (!format) format = "YYYY-MM-DDThh:mm:ssZ"
   if (isNaN(date.getTime())) return "-"
