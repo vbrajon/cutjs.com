@@ -84,6 +84,7 @@ export function equal(a, b) {
     if (Object.keys(a).length !== Object.keys(b).length) return false
     return Object.keys(a).every((k) => Object.hasOwn(b, k) && equal(a[k], b[k]))
   }
+  if (a instanceof Date) return Object.is(+a, +b)
   return a.toString() === b.toString()
 }
 export function is(a, b) {
@@ -478,7 +479,7 @@ export function shortcut_sum_mean_median(fn, ...args) {
 // import * as exports from "./cut.js"
 const exports = { Array_filter, Array_find, Array_findIndex, Array_fromEntries, Array_group, Array_map, Array_max, Array_mean, Array_median, Array_min, Array_reduce, Array_sort, Array_sum, Array_unique, Date_end, Date_format, Date_getLastDate, Date_getQuarter, Date_getTimezone, Date_getWeek, Date_minus, Date_modify, Date_parse, Date_plus, Date_relative, Date_setTimezone, Date_start, Function_debounce, Function_decorate, Function_every, Function_memoize, Function_partial, Function_promisify, Function_throttle, Function_wait, Number_duration, Number_format, Object_entries, Object_filter, Object_find, Object_findIndex, Object_keys, Object_map, Object_reduce, Object_values, RegExp_escape, RegExp_minus, RegExp_plus, RegExp_replace, String_duration, String_format, String_words, access, compare, equal, is, shortcut_filter_find_findIndex, shortcut_map, shortcut_sort, shortcut_sum_mean_median, shortcut_unique_min_max, transform }
 const cut = { by: { name: exports, group: {}, constructor: {} } }
-const proto = import.meta.url.includes("proto")
+const proto = import.meta.url.includes("?proto")
 if (!globalThis.window) globalThis.window = globalThis
 Object.entries(cut.by.name).forEach(([k, fn]) => {
   const parts = k.split("_")
@@ -508,7 +509,7 @@ Object.entries(cut.by.group).forEach(([k, fns]) => {
     }
   })
   if (fns.shortcut) keys.forEach((k) => (fns[k] = cut.by.name.Function_decorate(fns[k], fns.shortcut)))
-  if (fns.Number) fns.BigInt = fns.Number
+  if (fns.Number) keys.push("BigInt") && (fns.BigInt = fns.Number)
   const fn = function dispatch(...args) {
     const constructor = args[0]?.constructor?.name
     const fn = fns[constructor]
@@ -522,6 +523,7 @@ Object.entries(cut.by.group).forEach(([k, fns]) => {
     for (const cname of keys) {
       const constructor = window[cname]
       const fn = fns[cname]
+      const native = constructor.prototype[k]
       Object.defineProperty(constructor.prototype, k, {
         writable: true,
         configurable: true,
@@ -529,7 +531,7 @@ Object.entries(cut.by.group).forEach(([k, fns]) => {
           return fn(this, ...args)
         },
       })
-      if (fns.native) constructor.prototype[k].native = fn.native
+      if (native && native === fns.native) constructor.prototype[k].native = native
     }
   }
   cut[k] = fn

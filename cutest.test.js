@@ -1,5 +1,8 @@
 // TEST RUNNER
 import { test, expect } from "bun:test"
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 process.env.TZ =
   process.env.TZ ||
   [
@@ -63,6 +66,39 @@ function stringify(v) {
   return String(v)
 }
 // }
+
+// PROTO TESTS
+// "./cut.js?proto" patches prototypes, which breaks fast-check: it runs in a Worker, which has its own prototypes
+async function proto(dir) {
+  const { expect } = await import("bun:test")
+  const { cutProto, tests, testsProto } = await import(`${dir}/cutest.js`)
+  const module = await cutProto.import()
+  const results = []
+  for (const t of [...tests, ...testsProto]) {
+    const name = t.name || t[0]
+    const fn = module[name.split(" - ")[0]]
+    if (!fn) continue // test.skip
+    try {
+      if (t.fn) expect(await t.fn(module)).toEqual(t.output)
+      else expect(await fn(...t.slice(1, -1))).toEqual(t.at(-1))
+      results.push({ name })
+    } catch (error) {
+      results.push({ name, error: error.message })
+    }
+  }
+  postMessage(results)
+}
+const worker = new Worker(URL.createObjectURL(new Blob([`(${proto})(${JSON.stringify(import.meta.dir)})`])))
+const results = await new Promise((resolve, reject) => {
+  worker.onmessage = (event) => resolve(event.data)
+  worker.onerror = reject
+})
+worker.terminate()
+results.forEach(({ name, error }, i) => {
+  test(`cut-proto ${name} #${i + 1}`, () => {
+    if (error) throw new Error(error)
+  })
+})
 
 // PROPERTY TESTS
 // import { test, expect } from "bun:test"
@@ -134,6 +170,12 @@ test("access with null/undefined/[] is identity", () => {
 
 test("equal is always true for clones", () => {
   assertTrue(fc.clone(any, 2), ([a, b]) => cut.equal(a, b) && cut.equal(b, a))
+})
+
+test("equal compares dates to the millisecond", () => {
+  expect(cut.equal(new Date(5), new Date(6))).toBe(false)
+  expect(cut.equal(new Date(5), new Date(5))).toBe(true)
+  expect(cut.equal(new Date(NaN), new Date(NaN))).toBe(true)
 })
 
 test("equal is similar to lodash.isEqual", () => {
@@ -376,12 +418,19 @@ test("Date_start <= Date_end for same date and unit", () => {
 
 // --- Date_plus / Date_minus ---
 
-test("Date_plus and Date_minus are inverses for days", () => {
+test("Date_minus and Date_plus shift local calendar days", () => {
   const days = fc.integer({ min: 0, max: 1000 })
-  assertTrue(validDate, days, (d, n) => {
-    const result = cut.plus(cut.minus(d, { days: n }), { days: n })
-    return Math.abs(+result - +d) <= 3600000 // within 1 hour (DST)
-  })
+  fc.assert(
+    fc.property(validDate, days, (date, n) => {
+      const expected = new Date(date)
+      if (n) expected.setDate(expected.getDate() - n)
+      const back = cut.minus(date, { days: n })
+      expect(+back).toBe(+expected)
+      if (n) expected.setDate(expected.getDate() + n)
+      expect(+cut.plus(back, { days: n })).toBe(+expected)
+    }),
+    { examples: [[new Date("2059-10-26T00:00:00Z"), 945]] },
+  )
 })
 
 test("Date_plus with 0 is identity", () => {
@@ -470,4 +519,14 @@ test("String_duration parses Number_duration output", () => {
     const parsed = cut.duration(formatted)
     if (typeof parsed !== "number" || isNaN(parsed)) throw new Error(`Could not parse "${formatted}" back`)
   })
+})
+
+// --- proto ---
+
+test("import without ?proto leaves prototypes untouched, even from a folder named proto", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "proto-"))
+  copyFileSync("cut.js", join(dir, "cut.js"))
+  await import(join(dir, "cut.js"))
+  rmSync(dir, { recursive: true })
+  expect({}.map).toBeUndefined()
 })

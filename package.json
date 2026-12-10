@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "description": "JS utilities, extensible, dependency-free, to format and manipulate anything.",
   "main": "cut.js",
+  "type": "module",
   "author": "Valentin Brajon",
   "license": "MIT",
   "prettier": {

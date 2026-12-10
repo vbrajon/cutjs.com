@@ -659,151 +659,24 @@ const lodash = {
     return fns
   },
 }
-const testNormal = {
-  name: "proto - noMutation",
-  fn: (cut) => {
-    // DEFAULT BEHAVIOR
-    const a = [3, 1, 2]
-    a.reverse()
-    if (a[0] === 3) throw new Error("Array.reverse should mutate the array")
-    a.reverse()
-
-    // SETUP
-    cut.reverse = { Array: [].reverse, shortcut: (fn, arr) => fn(arr.slice()) }
-
-    // UPDATED BEHAVIOR
-    a.reverse()
-    if (a[0] !== 3) throw new Error("Array.reverse should not mutate the array")
-
-    // CLEANUP
-    delete cut.reverse
-    if (cut.reverse) throw new Error("cut.reverse still exists")
-    if (cut.Array.reverse) throw new Error("cut.Array.reverse still exists")
-    if (cut.shortcuts.reverse) throw new Error("cut.shortcuts.reverse still exists")
-
-    // DEFAULT BEHAVIOR
-    a.reverse()
-    if (a[0] === 3) throw new Error("Array.reverse should mutate the array")
-    a.reverse()
+export const testsProto = [
+  { name: "proto - BigInt", fn: () => 12n.format("000"), output: "12.000" },
+  { name: "proto - native kept on patched methods", fn: () => /native code/.test([].map.native), output: true },
+  { name: "proto - native absent on added methods", fn: () => ({}).map.native, output: undefined },
+  {
+    name: "proto - not enumerable",
+    fn: () => {
+      const keys = []
+      for (const k in { a: 1 }) keys.push(k)
+      return keys
+    },
+    output: ["a"],
   },
-}
-const testWrap = {
-  name: "proto - wrap",
-  fn: () => {
-    const initial = { a: 1 }
-    // 1. Wrap
-    {
-      const { data, error } = cut(initial).map((v) => v + 1).a
-      if (data !== 2) throw new Error("Data not 2")
-      if (error) throw new Error("Error thrown")
-    }
-
-    // 2. Wrap with error
-    {
-      const { data, error } = cut(initial).a.b.c
-      if (data) throw new Error("Data with error")
-      if (!error) throw new Error("Error not thrown")
-    }
-
-    // 3. Wrap and access path
-    const wrap = cut(initial)
-    if (wrap.path[0] !== initial) throw new Error("Path not valid")
-    wrap.map((v) => v + 1)
-    if (wrap.path.length !== 2) throw new Error("Path not valid")
-    wrap.a.b.c
-    if (wrap.path.length !== 5) throw new Error("Path not valid")
-    const { data, error } = wrap
-    if (wrap.path.length !== 5) throw new Error("Path not valid")
-    if (!error) throw new Error("Error not thrown") // undefined is not an object (evaluating 'data[p]')
-    if (data) throw new Error("Data with error")
-
-    // 4. Careful, it throws once .data or .error are accessed
-    let err
-    try {
-      wrap.a.b // throws
-    } catch (e) {
-      err = e
-    }
-    if (!err) throw new Error("Throws once .data or .error are accessed")
-  },
-}
-const testSetup = {
-  name: "proto - setup",
-  fn: () => {
-    // cut.Object.fake = 1 / 3
-    // cut.shortcuts.fake = (x) => Math.round(x * 100)
-    if (cut.mode !== "proto") throw new Error("cut.mode is not proto")
-    cut("shortcut", "fake", (x) => Math.round(x * 100))
-    cut(Number, "fake", 1 / 3)
-    if ((0.1).fake() !== 33) throw new Error("Number.fake result is not 33 " + (0.1).fake())
-    cut(Number, "fake", undefined)
-    cut("shortcut", "fake", undefined)
-    if (Number.fake) throw new Error("Number.fake still exists")
-    if (Number.prototype.fake) throw new Error("Number.prototype.fake still exists")
-    if (cut.fake) throw new Error("cut.fake still exists")
-    if (cut.Number.fake) throw new Error("cut.Number.fake still exists")
-    if (cut.shortcuts.fake) throw new Error("cut.shortcuts.fake still exists")
-
-    cut(Array, "transpose", (arr) => arr[0].map((_, i) => arr.map((row) => row[i])))
-    cut("shortcut", "transpose", (fn, arr) => {
-      if (arr.some((row) => row.length !== arr[0].length)) throw new Error("Not a matrix")
-      return fn(arr)
-    })
-    // Alias swap <> transpose
-    cut(Array, "swap", cut.Array.transpose)
-    const matrix = [
-      [1, 2, 3],
-      [4, 5, 6],
-    ]
-    let error
-    try {
-      cut.transpose(matrix.concat([[7, 2]]))
-    } catch (e) {
-      error = e
-    }
-    if (!error || error.message !== "Not a matrix") throw new Error("Matrix error not thrown") // "Not a matrix"
-    if (cut.swap(matrix).length !== 3) throw new Error("Matrix not transposed") // [[1, 4], [2, 5], [3, 6]]
-  },
-}
-const testCleanup = {
-  name: "proto - cleanup",
-  fn: () => {
-    for (let property in { a: 1 }) if (property !== "a") throw new Error(`Enumerable property ${property} still exists`)
-    // if (Number.abs !== Math.abs) throw new Error("Number.abs !== Math.abs")
-    cut("mode", "normal")
-    if (Object.prototype.keys) throw new Error("Object.prototype.keys still exists")
-    if (Object.prototype.map) throw new Error("Object.prototype.map still exists")
-    if (Array.prototype._map) throw new Error("Array.prototype._map still exists")
-    if (Array.map) throw new Error("Array.map still exists")
-    if (Number.abs) throw new Error("Number.abs still exists")
-    let error
-    try {
-      cut.format(1.23456789)
-      cut.format("hello world")
-      cut.format(new Date())
-      cut.format(/1/)
-    } catch (e) {
-      error = e
-    }
-    if (!error || error.message !== "format does not exist on RegExp") throw new Error("cut.format does not throw on RegExp")
-    const a = [3, 1, 2]
-    cut("shortcut", "reverse", (fn, arr) => fn(arr.slice()))
-    cut(Array, "reverse", [].reverse)
-    cut.reverse(a)
-    if (a[0] !== 3) throw new Error("cut.reverse should not mutate the array")
-    a.reverse()
-    if (a[0] === 3) throw new Error("Array.reverse should mutate the array")
-  },
-}
-const testsProto = [testNormal, testSetup, testCleanup, testWrap]
+]
 
 // const registry = "https://registry.npmjs.org/"
 // const versionList = async (pkg) => Object.keys((await (await fetch(registry + pkg)).json()).versions).reverse()
 
-// // NORMAL
+export { cutProto }
 export const packages = [cutNormal, lodash, vanilla]
 export const tests = [...testsSync, ...testsAsync]
-
-// // PROTO
-// export const packages = [cutProto, lodash, vanilla]
-// export const tests = [...testsSync, ...testsAsync, ...testsProto]
