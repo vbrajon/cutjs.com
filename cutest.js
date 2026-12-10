@@ -156,17 +156,6 @@ const testsSync = [
   ["Array.sort", [[null, 1], [1, 2], [null, 3]], [4, 5], [[null, 1], [1, 2], [null, 3]]], // prettier-ignore
   ["Array.sort", ["10 arbres", "3 arbres", "cafetière", "Café", "café", "Adieu"], ["3 arbres", "10 arbres", "Adieu", "café", "Café", "cafetière"]],
   ["Array.sort", mixed.slice().sort(() => Math.random() - 0.5), mixed],
-  {
-    name: "Array.sort",
-    fn: ({ sort }) => {
-      const arr = Array.from({ length: 1e5 }, (v, i) => Math.random())
-      performance.mark("A")
-      sort(arr)
-      performance.mark("B")
-      return performance.measure("sort", "A", "B").duration < 100
-    },
-    output: true,
-  },
   ["Array.unique", users.map((v) => v.age), [29, 22, 71]],
   ["Array.sum", users.map((v) => v.age), 144],
   ["Array.min", users.map((v) => v.age), 22],
@@ -561,8 +550,8 @@ const testsAsync = [
 const cutNormal = {
   name: "cut",
   versions: ["latest"],
-  import: async (version) => {
-    const module = await import("./cut")
+  import: async (version, path = "./cut") => {
+    const module = await import(path)
     const cut = module.default
     const fns = {}
     for (const cname in cut.by.constructor) {
@@ -593,72 +582,6 @@ const cutProto = {
     return fns
   },
 }
-const vanilla = {
-  name: "vanilla",
-  versions: ["es2022"],
-  import: async (version) => {
-    const { Temporal } = await import("@js-temporal/polyfill")
-    return {
-      "Object.map": (obj, fn) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, fn(v, k, obj)])),
-      "Object.filter": (obj, fn) => Object.fromEntries(Object.entries(obj).filter(([k, v]) => fn(v, k, obj))),
-      "Object.find": (obj, fn) => obj[Object.keys(obj).find((k, i, ks) => fn(obj[k], k, obj, i, ks))],
-      "Object.findIndex": (obj, fn) => Object.keys(obj).find((k, i, ks) => fn(obj[k], k, obj, i, ks)),
-      "Date.getWeek": (date) => Temporal.PlainDate.from({ year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() }).weekOfYear,
-    }
-  },
-}
-const lodash = {
-  name: "lodash-es",
-  // versions: (await versionList("lodash-es"))
-  //   .filter((v) => v.startsWith("4"))
-  //   .reverse()
-  //   .slice(-1)
-  //   .reverse(),
-  versions: ["4.17.21"],
-  import: async (version) => {
-    const module = await import("lodash-es")
-    const fns = {
-      // "Generic.is": (...args) => module[`is${args[1]?.name.replace(/./, (c) => c.toUpperCase())}`](...args),
-      // "Generic.access": module.get,
-      // "Generic.equal": module.isEqual, // NOTE: Functions and DOM are not supported
-      // "Generic.transform": module.transform,
-      "Object.keys": module.keys,
-      "Object.values": module.values,
-      "Object.entries": module.toPairs,
-      "Object.fromEntries": module.fromPairs,
-      "Object.map": (...args) => (args[0].constructor === Object ? module.mapValues(...args) : module.map(...args)),
-      "Object.filter": (...args) => (args[0].constructor === Object ? module.pickBy(...args) : module.filter(...args)),
-      "Object.find": module.find,
-      "Object.findIndex": module.findKey,
-      "Object.reduce": module.reduce,
-      // "Array.map": module.map,
-      // "Array.filter": module.filter,
-      // "Array.find": module.find,
-      // "Array.findIndex": module.findIndex,
-      // "Array.reduce": module.reduce,
-      // "Array.group": module.groupBy,
-      // "Array.sort": module.sortBy,
-      "Array.reverse": module.reverse,
-      "Array.unique": module.uniqBy,
-      "Array.sum": module.sumBy,
-      "Array.min": module.minBy,
-      "Array.max": module.maxBy,
-      "Array.mean": module.meanBy,
-      "Array.median": module.medianBy,
-      // "Function.decorate": module.flow,
-      // "Function.promisify": module.bind,
-      // "Function.partial": module.partial,
-      // "Function.memoize": module.memoize,
-      // "String.words": module.words,
-      "RegExp.escape": (...args) => RegExp(module.escapeRegExp(...args).slice(1, -1)),
-    }
-    for (const name in fns) {
-      const [cname, fname] = name.split(".")
-      fns[fname] = fns[name]
-    }
-    return fns
-  },
-}
 export const testsProto = [
   { name: "proto - BigInt", fn: () => 12n.format("000"), output: "12.000" },
   { name: "proto - native kept on patched methods", fn: () => /native code/.test([].map.native), output: true },
@@ -674,9 +597,6 @@ export const testsProto = [
   },
 ]
 
-// const registry = "https://registry.npmjs.org/"
-// const versionList = async (pkg) => Object.keys((await (await fetch(registry + pkg)).json()).versions).reverse()
-
 export { cutProto }
-export const packages = [cutNormal, lodash, vanilla]
+export const packages = [cutNormal]
 export const tests = [...testsSync, ...testsAsync]

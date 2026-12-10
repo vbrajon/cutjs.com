@@ -96,10 +96,10 @@ const _fetch = fetch.decorate((fn, url, options) => {
 ## Development
 
 ```bash
-bun install --no-save fast-check lodash-es @js-temporal/polyfill
+bun install --no-save fast-check lodash-es @js-temporal/polyfill es-toolkit ramda d3-array change-case date-fns dayjs moment luxon @formkit/tempo chrono-node d3-format numeral numfmt ms parse-duration
 bun test --watch --concurrent --coverage --only-failures
+bun cutest.bench.js
 bunx prettier --write .
-# For AI Agents:
 RUNS=10000 TZ="Europe/Paris" bun test --concurrent --only-failures
 ```
 
