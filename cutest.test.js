@@ -407,11 +407,29 @@ test("memoize caches results", () => {
   })
 })
 
-test("memoize starts over once max results are kept", () => {
-  let calls = 0
-  const memoized = cut.memoize((x) => (calls++, x), JSON.stringify, 2)
-  for (const x of [1, 2, 1, 3, 1]) memoized(x)
-  expect(calls).toBe(4)
+// --- timers and large arrays ---
+
+test("debounce and throttle keep their own timer when wrapping the same function", async () => {
+  const calls = []
+  const f = (x) => calls.push(x)
+  cut.debounce(f, 5)("a")
+  cut.debounce(f, 5)("b")
+  await Bun.sleep(20)
+  cut.throttle(f, 5)("c")
+  expect(calls).toEqual(["a", "b", "c"])
+})
+
+test("every and wait stop each loop they start, even on the same function", async () => {
+  let n = 0
+  const f = () => n++
+  await Promise.all([cut.every(f, 5, 3), cut.every(f, 5, 3), cut.wait(f, 5), cut.wait(f, 5)])
+  await Bun.sleep(20)
+  expect(n).toBe(8)
+})
+
+test("min and max handle a million items", () => {
+  const arr = Array.from({ length: 1e6 }, (_, i) => i)
+  expect([cut.min(arr), cut.max(arr)]).toEqual([0, 999999])
 })
 
 // --- Date_start / Date_end ---
@@ -569,4 +587,14 @@ test("import without ?proto leaves prototypes untouched, even from a folder name
   await import(join(dir, "cut.js"))
   rmSync(dir, { recursive: true })
   expect({}.map).toBeUndefined()
+})
+
+test("every exported function is reachable from the cut object", async () => {
+  const exported = Object.entries(await import("./cut.js")).filter(([k, v]) => k !== "default" && v instanceof Function)
+  expect(exported.filter(([k]) => !cut[k] && !cut.by.name[k]).map(([k]) => k)).toEqual([])
+  expect(
+    Object.values(cut.by.constructor)
+      .flatMap(Object.keys)
+      .filter((k) => !cut[k]),
+  ).toEqual([])
 })

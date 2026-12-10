@@ -341,6 +341,7 @@ const testsSync = [
   ["Number.duration", 0, "short", ""],
   // parse duration strings
   ["String.duration", "100", 100],
+  ["String.duration", "0", 0],
   ["String.duration", "1s", 1000],
   ["String.duration", "1 second", 1000],
   ["String.duration", "1m", 60000],
@@ -609,13 +610,13 @@ const cutProto = {
     await import("./cut?proto")
     const fns = {}
     for (const fname in cut) {
-      for (const cname in cut[fname]) {
-        const fn = (x, ...args) => {
-          if (x && x[fname]) return x[fname](...args)
-          return cut[fname](x, ...args)
-        }
-        fns[fname] = fns[`Generic.${fname}`] = fns[`${cname}.${fname}`] = fn
+      const typed = Object.keys(cut[fname]).length // generic functions are not methods: Object.is is not cut.is
+      const fn = (x, ...args) => {
+        if (typed && x && x[fname]) return x[fname](...args)
+        return cut[fname](x, ...args)
       }
+      fns[fname] = fns[`Generic.${fname}`] = fn
+      for (const cname in cut[fname]) fns[`${cname}.${fname}`] = fn
     }
     fns.proto = {}
     return fns
