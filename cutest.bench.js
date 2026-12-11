@@ -3,9 +3,6 @@
 // bun cutest.bench.js Date.plus   also every result and timing of the functions matching the filter
 // Correctness: a result is right when most libs return it, cut counting for one voter
 // Speed: time per call against cut, on the cases where both return the same result
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { packages, tests } from "./cutest.js"
 
 // ADAPTERS: "Type.fn" → (...cut arguments) => () => result, or SKIP when the lib has no equivalent for these arguments
@@ -58,36 +55,45 @@ const duration = (fn) => (date, v) => {
 const unit = (fns) => (date, name) => (fns[name] ? () => fns[name](date) : SKIP)
 const noOffset = (fn) => (date, offset) => (offset === undefined ? () => fn(date) : SKIP)
 
-const dir = mkdtempSync(join(tmpdir(), "cutest-bench-"))
-function branch(file) {
-  writeFileSync(join(dir, file), Bun.spawnSync(["git", "show", `origin/ts-split:${file}`]).stdout)
-  return join(dir, file)
-}
 const libs = {
   cut: async () => all(await packages[0].import()),
-  "cut@ts-split": async () => all(await packages[0].import("ts-split", branch("cut.js"))),
-  "cut-strict@ts-split": async () => {
-    const s = await import(branch("cut-strict.ts"))
+  // the typed functions of cut.by.name, without dispatch nor shortcuts: what the cut object costs on each call
+  "cut@direct": async () => {
+    const fns = (await import("./cut.js")).default.by.name
+    const method =
+      (fn) =>
+      (arr, ...args) =>
+        fn.call(arr, ...args) // Array_map and co are the native methods
+    const aggregate = (fn) => (arr, k) => (k === undefined ? () => fn(arr) : keyed((arr, by) => fn(arr.map(by)))(arr, k))
+    const keyless = (fn) => (arr, k) => (k === undefined ? () => fn(arr) : SKIP) // with a key, cut returns items, not values
     return {
-      ...all(Object.fromEntries(Object.entries(s).map(([k, fn]) => [k.replace("_", "."), fn]))),
-      "Object.map": keyed(s.Object_map),
-      "Object.filter": keyed(s.Object_filter),
-      "Object.find": keyed(s.Object_find),
-      "Object.findIndex": keyed(s.Object_findIndex),
-      "Array.map": keyed(s.Array_map),
-      "Array.filter": keyed(s.Array_filter),
-      "Array.find": keyed(s.Array_find),
-      "Array.findIndex": keyed(s.Array_findIndex),
-      "Array.group": keyed((arr, by) => s.Array_group(arr, (v) => String(by(v)))),
-      "Array.sort": sorted((arr, keys) => (arr.every((v) => typeof keys[0].by(v) === "string" || typeof keys[0].by(v) === "number") ? () => s.Array_sort(arr, ...keys) : SKIP)),
-      "Array.unique": keyed(s.Array_unique),
-      "Array.sum": keyed(s.Array_sum),
-      "Array.mean": keyed(s.Array_mean),
-      "Array.median": keyed(s.Array_median),
-      "Array.min": keyed(s.Array_min),
-      "Array.max": keyed(s.Array_max),
-      "String.format": (str, ...args) => (args.every((v) => typeof v === "string" || typeof v === "number") ? () => s.String_format(str, ...args) : SKIP),
-      "Number.format": (num, str, options) => (str !== null && typeof str === "object" ? SKIP : () => s.Number_format(num, str, options)),
+      ...all(
+        Object.fromEntries(
+          Object.entries(fns)
+            .filter(([k]) => k.includes("_"))
+            .map(([k, fn]) => [k.replace("_", "."), fn]),
+        ),
+      ),
+      "Object.map": keyed(fns.Object_map),
+      "Object.filter": keyed(fns.Object_filter),
+      "Object.find": keyed(fns.Object_find),
+      "Object.findIndex": keyed(fns.Object_findIndex),
+      "Array.map": keyed(method(fns.Array_map)),
+      "Array.filter": keyed(method(fns.Array_filter)),
+      "Array.find": keyed(method(fns.Array_find)),
+      "Array.findIndex": keyed(method(fns.Array_findIndex)),
+      "Array.reduce":
+        (arr, ...args) =>
+        () =>
+          fns.Array_reduce.call(arr, ...args),
+      "Array.sort": () => SKIP, // the natural order of cut lives in its shortcut
+      "Array.group": keyed(fns.Array_group),
+      "Array.unique": keyless(fns.Array_unique),
+      "Array.min": keyless(fns.Array_min),
+      "Array.max": keyless(fns.Array_max),
+      "Array.sum": aggregate(fns.Array_sum),
+      "Array.mean": aggregate(fns.Array_mean),
+      "Array.median": aggregate(fns.Array_median),
     }
   },
   vanilla: async () => {
@@ -338,7 +344,6 @@ const libs = {
 // RUN
 const adapters = {}
 for (const lib in libs) adapters[lib] = await libs[lib]()
-rmSync(dir, { recursive: true })
 
 function clone(v) {
   if (v instanceof Array) return v.map(clone)

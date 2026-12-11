@@ -590,8 +590,8 @@ const testsAsync = [
 const cutNormal = {
   name: "cut",
   versions: ["latest"],
-  import: async (version, path = "./cut") => {
-    const module = await import(path)
+  import: async (version) => {
+    const module = await import("./cut")
     const cut = module.default
     const fns = {}
     for (const cname in cut.by.constructor) {
